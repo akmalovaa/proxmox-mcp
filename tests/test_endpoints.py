@@ -163,3 +163,39 @@ def test_cluster_log_limit_maps_to_max(proxmox: RecordingProxmox) -> None:
     mcp = build_server("all")
     call_tool(mcp, "get_cluster_log", {"limit": 5}, make_context(proxmox))
     assert proxmox.last["params"] == {"max": 5}
+
+
+def test_clone_vm_inherits_source_pool(proxmox: RecordingProxmox) -> None:
+    """Without an explicit pool, the clone is sent to the source VM's pool.
+
+    Proxmox runs the permission check as Pool.Allocate on that pool when the
+    parameter is present, which is the only path a pool-scoped account holds.
+    """
+    mcp = build_server("all")
+    proxmox.returns({"pool": "MV-IA"})
+    call_tool(mcp, "clone_vm", VM | {"newid": 999}, make_context(proxmox))
+    # The tool read the source config, then POSTed the clone with the pool.
+    assert proxmox.calls == [
+        {"method": "get", "path": "nodes/pve/qemu/101/config", "params": {}},
+        {"method": "post", "path": "nodes/pve/qemu/101/clone", "params": {"newid": 999, "full": 1, "pool": "MV-IA"}},
+    ]
+
+
+def test_clone_vm_explicit_pool_is_not_overridden(proxmox: RecordingProxmox) -> None:
+    """An explicit pool is sent as-is without an extra config read."""
+    mcp = build_server("all")
+    proxmox.returns({"pool": "other"})
+    call_tool(mcp, "clone_vm", VM | {"newid": 999, "pool": "target"}, make_context(proxmox))
+    assert proxmox.calls == [
+        {"method": "post", "path": "nodes/pve/qemu/101/clone", "params": {"newid": 999, "full": 1, "pool": "target"}},
+    ]
+
+
+def test_clone_vm_root_pool_omitted(proxmox: RecordingProxmox) -> None:
+    """A source without a pool leaves the parameter off (datacenter root)."""
+    mcp = build_server("all")
+    call_tool(mcp, "clone_vm", VM | {"newid": 999}, make_context(proxmox))
+    assert proxmox.calls == [
+        {"method": "get", "path": "nodes/pve/qemu/101/config", "params": {}},
+        {"method": "post", "path": "nodes/pve/qemu/101/clone", "params": {"newid": 999, "full": 1}},
+    ]
