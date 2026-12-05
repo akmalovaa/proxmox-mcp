@@ -51,9 +51,13 @@ class RecordingProxmox:
             raise self._state.raises
         if method == "get" and self._state.payload is not None:
             return self._state.payload
-        # A list keeps the handful of tools that post-process a response happy;
-        # the tools under test only pass it through to json.dumps.
-        return [] if method == "get" else "UPID:test"
+        # Match the real response shape: a GET on a *config* endpoint returns a
+        # dict in Proxmox, a GET on a listing endpoint returns a list. Tools that
+        # post-process a config (e.g. clone_vm reading the source pool) only
+        # behave like they would against a live cluster if the config is a dict.
+        if method == "get":
+            return {} if self._parts and self._parts[-1] == "config" else []
+        return "UPID:test"
 
     def fail_with(self, exc: Exception) -> None:
         """Make every subsequent API call raise ``exc``."""

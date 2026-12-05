@@ -185,6 +185,17 @@ def register(mcp: MCPServer, policy: Policy) -> None:
             bool,
             Field(description="True = full clone (independent disks); False = linked clone."),
         ] = True,
+        pool: Annotated[
+            str | None,
+            Field(
+                description=(
+                    "Pool ID for the cloned VM. Defaults to the source VM's pool. "
+                    "Pass it explicitly for accounts whose permissions come from a "
+                    "pool: without it Proxmox checks VM.Allocate on the new VM ID and "
+                    "a pool-scoped account is rejected with 403."
+                ),
+            ),
+        ] = None,
     ) -> str:
         """Clone a VM into a new VM. Requires PROXMOX_RISK_LEVEL=lifecycle."""
         pve = _ctx(ctx).proxmox
@@ -192,6 +203,14 @@ def register(mcp: MCPServer, policy: Policy) -> None:
         params: dict[str, Any] = {"newid": newid, "full": int(full)}
         if name:
             params["name"] = name
+        if pool is None:
+            # Inherit the source VM's pool. Proxmox assigns it to the clone
+            # anyway, but transmitting it makes the clone permission check run
+            # as Pool.Allocate on the pool (which pool-scoped ACLs hold)
+            # instead of VM.Allocate on the new, not-yet-existing VM ID.
+            pool = pve.nodes(node).qemu(vmid).config.get().get("pool")
+        if pool:
+            params["pool"] = pool
         upid = pve.nodes(node).qemu(vmid).clone.post(**params)
         return _accepted("clone_vm", node, upid, vmid=vmid)
 
